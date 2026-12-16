@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   BarChart3,
   PackageCheck,
-  Users,
   Settings,
   LogOut,
   Menu,
@@ -32,7 +31,6 @@ const NAV_ITEMS = [
   { to: '/doses', label: 'Dose Tracking', icon: ClipboardCheck },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/stock', label: 'Refill & Stock', icon: PackageCheck },
-  { to: '/caregivers', label: 'Caregiver Support', icon: Users },
   { to: '/assistant', label: 'AI Medicine Assistant', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];

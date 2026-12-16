@@ -18,7 +18,7 @@ function discoverBackendStack() {
   const pkg = JSON.parse(readTextSafe('package.json') || '{}');
   const fnPkg = JSON.parse(readTextSafe('functions/package.json') || '{}');
   const mailServer = readTextSafe('server/mailServer.js');
-  const store = readTextSafe('server/caregiverStore.js');
+  const store = readTextSafe('server/dataStore.js');
 
   return {
     projectName: pkg.name || 'medi',
@@ -34,12 +34,11 @@ function discoverBackendStack() {
       : 'Unknown',
     orm: 'None (Direct JSON persistence & Firestore SDK rules)',
     authentication:
-      'Cookie (HttpOnly; SameSite=Lax) + Bearer Session Token verified via server/caregiverStore.js (scrypt + timingSafeEqual password verification)',
+      'Cookie (HttpOnly; SameSite=Lax) + Bearer Session Token verified via server/dataStore.js (scrypt + timingSafeEqual password verification)',
     authorization:
-      'Session user ownership checks (patientUserId / user_id) + backend caregiver permission enforcement (viewAdherence, missedDoseAlerts) + Firestore/Storage Rules',
+      'Session user ownership checks (patientUserId / user_id) + Firestore/Storage Rules',
     fileUpload: 'None in active Node.js backend (Storage rules present in storage.rules for optional Firebase Storage)',
     integrations: [
-      'Nodemailer (Gmail SMTP when SMTP_USER/SMTP_PASS configured)',
       'Optional Gemini / OpenAI REST API via backend server/aiAssistantService.js',
       'Optional Firebase Cloud Functions / FCM (functions/index.js)',
     ],
@@ -48,28 +47,17 @@ function discoverBackendStack() {
 
 function discoverEndpoints() {
   const endpoints = [
-    { endpoint: '/api/auth/register', method: 'POST', auth: 'No (Public)', roles: 'Public / Patient / Caregiver', file: 'server/mailServer.js:216' },
-    { endpoint: '/api/auth/login', method: 'POST', auth: 'No (Public)', roles: 'Public / Patient / Caregiver', file: 'server/mailServer.js:233' },
-    { endpoint: '/api/auth/demo-sync', method: 'POST', auth: 'No (Demo Mode Sync)', roles: 'Demo Patient', file: 'server/mailServer.js:249' },
-    { endpoint: '/api/auth/logout', method: 'POST', auth: 'Optional Session', roles: 'Authenticated User', file: 'server/mailServer.js:266' },
-    { endpoint: '/api/auth/me', method: 'GET', auth: 'Optional Session', roles: 'Authenticated User', file: 'server/mailServer.js:278' },
-    { endpoint: '/api/caregivers/invite/validate', method: 'GET', auth: 'No (Token Required)', roles: 'Invited Caregiver', file: 'server/mailServer.js:290' },
-    { endpoint: '/api/caregivers/invite/respond', method: 'POST', auth: 'Yes (Session)', roles: 'Invited Caregiver (Email Match)', file: 'server/mailServer.js:301' },
-    { endpoint: '/api/caregivers', method: 'GET', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:314' },
-    { endpoint: '/api/caregivers/invite', method: 'POST', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:321' },
-    { endpoint: '/api/caregivers/:id/resend', method: 'POST', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:342' },
-    { endpoint: '/api/caregivers/:id/permissions', method: 'PATCH', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:358' },
-    { endpoint: '/api/caregivers/:id', method: 'DELETE', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:372' },
-    { endpoint: '/api/patient/sync', method: 'PUT', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:384' },
-    { endpoint: '/api/patient/missed-dose', method: 'POST', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:400' },
-    { endpoint: '/api/caregiver/dashboard', method: 'GET', auth: 'Yes (Session)', roles: 'Authorized Caregiver', file: 'server/mailServer.js:429' },
-    { endpoint: '/api/caregiver/invitations/:id/respond', method: 'POST', auth: 'Yes (Session)', roles: 'Invited Caregiver (Email Match)', file: 'server/mailServer.js:437' },
-    { endpoint: '/api/caregiver/notifications/:id/read', method: 'POST', auth: 'Yes (Session)', roles: 'Authorized Caregiver', file: 'server/mailServer.js:451' },
-    { endpoint: '/api/assistant/chat', method: 'POST', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:463' },
-    { endpoint: '/api/assistant/history', method: 'GET', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:524' },
-    { endpoint: '/api/assistant/history', method: 'DELETE', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:531' },
-    { endpoint: '/api/assistant/conversations/:id', method: 'GET', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:539' },
-    { endpoint: '/api/assistant/conversations/:id', method: 'DELETE', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:550' },
+    { endpoint: '/api/auth/register', method: 'POST', auth: 'No (Public)', roles: 'Public / Patient', file: 'server/mailServer.js:97' },
+    { endpoint: '/api/auth/login', method: 'POST', auth: 'No (Public)', roles: 'Public / Patient', file: 'server/mailServer.js:114' },
+    { endpoint: '/api/auth/demo-sync', method: 'POST', auth: 'No (Demo Mode Sync)', roles: 'Demo Patient', file: 'server/mailServer.js:130' },
+    { endpoint: '/api/auth/logout', method: 'POST', auth: 'Optional Session', roles: 'Authenticated User', file: 'server/mailServer.js:147' },
+    { endpoint: '/api/auth/me', method: 'GET', auth: 'Optional Session', roles: 'Authenticated User', file: 'server/mailServer.js:159' },
+    { endpoint: '/api/patient/sync', method: 'PUT', auth: 'Yes (Session)', roles: 'Patient (Owner)', file: 'server/mailServer.js:171' },
+    { endpoint: '/api/assistant/chat', method: 'POST', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:187' },
+    { endpoint: '/api/assistant/history', method: 'GET', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:248' },
+    { endpoint: '/api/assistant/history', method: 'DELETE', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:255' },
+    { endpoint: '/api/assistant/conversations/:id', method: 'GET', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:263' },
+    { endpoint: '/api/assistant/conversations/:id', method: 'DELETE', auth: 'Yes (Session)', roles: 'Authenticated User (Owner)', file: 'server/mailServer.js:274' },
     { endpoint: 'processMedicationReminders (Scheduled)', method: 'CRON (every 5m)', auth: 'Firebase Admin SDK', roles: 'System Background Worker', file: 'functions/index.js:53' },
   ];
   return endpoints;
@@ -77,7 +65,7 @@ function discoverEndpoints() {
 
 function runStaticAnalysis() {
   const mailServer = readTextSafe('server/mailServer.js');
-  const store = readTextSafe('server/caregiverStore.js');
+  const store = readTextSafe('server/dataStore.js');
   const aiService = readTextSafe('server/aiAssistantService.js');
   const findings = [];
 
@@ -87,13 +75,13 @@ function runStaticAnalysis() {
       severity: 'High',
       type: 'Missing Rate Limiting / Brute-Force Protection',
       filePath: 'server/mailServer.js',
-      endpoint: '/api/auth/login, /api/auth/register, /api/caregivers/invite/validate',
+      endpoint: '/api/auth/login, /api/auth/register, /api/assistant/chat',
       description:
-        'Authentication, registration, and token validation handlers do not enforce per-IP or per-account request throttling or lockout windows.',
+        'Authentication, registration, and AI chat handlers do not enforce per-IP or per-account request throttling or lockout windows.',
       scenario:
-        'An automated client could submit high-frequency credential guesses against /api/auth/login or probe invitation endpoints without receiving HTTP 429 responses.',
+        'An automated client could submit high-frequency credential guesses against /api/auth/login without receiving HTTP 429 responses.',
       impact: 'Increased risk of credential stuffing, brute-force account takeover, and resource exhaustion.',
-      fix: 'Add an in-memory or Redis-backed sliding-window rate limiter returning HTTP 429 Too Many Requests on auth, invite validation, and AI chat endpoints.',
+      fix: 'Add an in-memory or Redis-backed sliding-window rate limiter returning HTTP 429 Too Many Requests on auth and AI chat endpoints.',
     });
   }
 
@@ -107,7 +95,7 @@ function runStaticAnalysis() {
       description:
         'The HTTP response helper sets Content-Type without hardening headers such as X-Content-Type-Options, X-Frame-Options, Referrer-Policy, or Cache-Control: no-store.',
       scenario:
-        'Browsers or intermediary proxies may cache sensitive patient/caregiver JSON responses or lack MIME-sniffing and framing protections.',
+        'Browsers or intermediary proxies may cache sensitive patient JSON responses or lack MIME-sniffing and framing protections.',
       impact: 'Reduced defense-in-depth against clickjacking, MIME confusion, and sensitive response caching.',
       fix: 'Include X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy: no-referrer, and Cache-Control: no-store in respond().',
     });
@@ -118,12 +106,12 @@ function runStaticAnalysis() {
       id: 'SAST-003',
       severity: 'Medium',
       type: 'Synchronous File I/O & Concurrent Write Race Condition',
-      filePath: 'server/caregiverStore.js',
+      filePath: 'server/dataStore.js',
       endpoint: 'All state-mutating endpoints',
       description:
         'readDb() and writeDb() perform synchronous file read/write cycles without an async write queue or file lock.',
       scenario:
-        'Two concurrent requests (e.g., simultaneous caregiver updates or chat turns) can read stale state and overwrite one another’s changes.',
+        'Two concurrent requests (e.g., simultaneous snapshot syncs or chat turns) can read stale state and overwrite one another’s changes.',
       impact: 'Potential lost updates under concurrent traffic and event-loop blocking on large JSON files.',
       fix: 'Migrate persistence to SQLite/PostgreSQL with transactions, or serialize mutations through an async mutex queue.',
     });
@@ -134,7 +122,7 @@ function runStaticAnalysis() {
       id: 'SAST-004',
       severity: 'Medium',
       type: 'Hardcoded Demo Account Credentials in Local Mode',
-      filePath: 'server/caregiverStore.js',
+      filePath: 'server/dataStore.js',
       endpoint: '/api/auth/login, /api/auth/demo-sync',
       description:
         'authenticateLocalUser() and ensureDemoUser() provision a predictable demo account (demo@meditrack.app) for local development.',
@@ -172,7 +160,7 @@ function runStaticAnalysis() {
         'upsertPatientSnapshot() accepts arbitrary object elements inside medicines, reminders, and doseRecords arrays up to 2 MB without strict per-field validation.',
       scenario:
         'A logged-in client could persist malformed fields or oversized arrays within its own patientSnapshot record.',
-      impact: 'Increased storage consumption or downstream formatting issues in caregiver/assistant summaries.',
+      impact: 'Increased storage consumption or downstream formatting issues in AI assistant summaries.',
       fix: 'Validate element shapes, field lengths, and maximum array lengths (e.g., using Zod or explicit schema sanitizers) before storing snapshots.',
     });
   }
@@ -196,7 +184,7 @@ function runStaticAnalysis() {
   // Secret scanning check across source directories (excluding node_modules, .env)
   const filesToScan = [
     'server/mailServer.js',
-    'server/caregiverStore.js',
+    'server/dataStore.js',
     'server/aiAssistantService.js',
     'functions/index.js',
     'src/config/firebase.js',
@@ -263,14 +251,18 @@ async function runLiveDastChecks() {
     };
   }
 
-  await probe('DAST-01: Unauthenticated access blocked on /api/caregivers', async () => {
-    const res = await fetch(`${BASE_URL}/api/caregivers`);
+  await probe('DAST-01: Unauthenticated access blocked on /api/patient/sync', async () => {
+    const res = await fetch(`${BASE_URL}/api/patient/sync`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ medicines: [] }),
+    });
     if (res.status !== 401) throw new Error(`Expected 401, got ${res.status}`);
     return 'Returned 401 Unauthorized';
   });
 
-  await probe('DAST-02: Unauthenticated access blocked on /api/caregiver/dashboard', async () => {
-    const res = await fetch(`${BASE_URL}/api/caregiver/dashboard`);
+  await probe('DAST-02: Unauthenticated access blocked on /api/assistant/conversations/:id', async () => {
+    const res = await fetch(`${BASE_URL}/api/assistant/conversations/conv_probe_1`);
     if (res.status !== 401) throw new Error(`Expected 401, got ${res.status}`);
     return 'Returned 401 Unauthorized';
   });
@@ -616,12 +608,12 @@ async function main() {
       severity: 'High',
       type: 'Production Dependency Vulnerability (nodemailer)',
       filePath: 'package.json',
-      endpoint: '/api/caregivers/invite, /api/patient/missed-dose',
+      endpoint: 'Unused mail package dependency',
       description: `npm audit --omit=dev reported ${depAudit.prodSummary.high} high-severity advisory cluster(s) affecting nodemailer.`,
       scenario:
-        'Crafted email header/address inputs passed to vulnerable versions of nodemailer could trigger parsing discrepancies or DoS.',
-      impact: 'Potential email routing/header issue or SMTP denial of service.',
-      fix: 'Upgrade nodemailer to the latest patched version (>=8.x / latest security release) and re-run npm audit.',
+        'Leaving unused vulnerable packages in production dependencies expands the application’s software supply-chain attack surface.',
+      impact: 'Potential email routing/header issue or SMTP denial of service if invoked.',
+      fix: 'Remove unused nodemailer dependency or upgrade it to a patched version and re-run npm audit.',
     });
   }
 

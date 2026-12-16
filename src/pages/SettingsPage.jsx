@@ -436,8 +436,8 @@ export default function SettingsPage() {
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
               {isDemoMode
-                ? 'In demo mode, medication schedules, dose records, and alarm settings stay in this browser’s local storage. Caregiver invitations are saved on this device; email drafts open in your mail app and do not provide remote access.'
-                : 'Your medication schedules, dose records, and stock history are stored privately in your Firebase Cloud Firestore account. Access is restricted to your authenticated user ID, and only caregivers you authorize can view shared adherence summaries. Passwords are never stored in Firestore.'}
+                ? 'In local mode, medication schedules, dose records, and alarm settings stay in your browser local storage, while your AI Assistant chat history is stored privately for your authenticated session.'
+                : 'Your medication schedules, dose records, and stock history are stored privately in your Firebase Cloud Firestore account. Access is restricted strictly to your authenticated user ID. Passwords are never stored in Firestore.'}
             </p>
           </div>
         </div>

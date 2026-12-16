@@ -1,4 +1,4 @@
-import { addDays, getScheduledDosesForDate, getLocalDateString, getLocalTimeString } from './dateUtils';
+import { addDays, getScheduledDosesForDate, getLocalDateString, getLocalTimeString } from './dateUtils.js';
 
 /**
  * Calculates adherence metrics over a date range [startDate, endDate] (inclusive).

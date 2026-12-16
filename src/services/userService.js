@@ -34,11 +34,6 @@ export async function createUserProfileIfNotExists(user, extra = {}) {
         quietHoursStart: '22:00',
         quietHoursEnd: '07:00',
       },
-      caregiverContact: {
-        name: '',
-        email: '',
-        phone: '',
-      },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

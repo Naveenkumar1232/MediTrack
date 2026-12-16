@@ -60,7 +60,7 @@ export default function LoginPage() {
     if (isDemoMode) {
       if (mode === 'forgot') {
         setResetSent(true);
-        toast.success('Local mode: contact support or register a new caregiver account if needed.');
+        toast.success('Local mode: password reset is not required or create a new local account.');
         return;
       }
 
@@ -181,7 +181,7 @@ export default function LoginPage() {
             </h2>
             <p className="mt-4 text-sky-100 text-base leading-relaxed">
               Manage prescriptions, receive timely reminders, track adherence analytics, monitor
-              medication stock, and keep caregivers informed in real time.
+              medication stock, and ask your AI Medicine Assistant in real time.
             </p>
           </div>
         </div>
@@ -196,8 +196,8 @@ export default function LoginPage() {
             <p className="text-sky-100 text-xs mt-1">Automatic refill warnings</p>
           </div>
           <div className="rounded-2xl bg-white/10 backdrop-blur-xs p-4 border border-white/15">
-            <p className="font-semibold">Caregiver Circle</p>
-            <p className="text-sky-100 text-xs mt-1">Permission-based sharing</p>
+            <p className="font-semibold">AI Medicine Assistant</p>
+            <p className="text-sky-100 text-xs mt-1">Record-grounded guidance</p>
           </div>
         </div>
       </div>

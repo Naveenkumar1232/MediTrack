@@ -4,7 +4,6 @@ import { Camera, HeartPulse, CheckCircle2, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { updateUserProfile, uploadProfilePicture } from '../services/userService';
-import { inviteCaregiver } from '../services/caregiverService';
 
 const TIMEZONES = [
   'UTC',
@@ -35,9 +34,6 @@ export default function OnboardingPage() {
   );
   const [inAppAlerts, setInAppAlerts] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [caregiverName, setCaregiverName] = useState('');
-  const [caregiverEmail, setCaregiverEmail] = useState('');
-  const [caregiverPhone, setCaregiverPhone] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState('');
   const [saving, setSaving] = useState(false);
@@ -49,11 +45,6 @@ export default function OnboardingPage() {
       setPhone(userProfile.phone || '');
       if (userProfile.timezone) setTimezone(userProfile.timezone);
       if (userProfile.photoURL) setPhotoPreview(userProfile.photoURL);
-      if (userProfile.caregiverContact) {
-        setCaregiverName(userProfile.caregiverContact.name || '');
-        setCaregiverEmail(userProfile.caregiverContact.email || '');
-        setCaregiverPhone(userProfile.caregiverContact.phone || '');
-      }
     }
   }, [userProfile, user]);
 
@@ -93,22 +84,7 @@ export default function OnboardingPage() {
         onboardingCompleted: true,
         'notificationPreferences.inAppAlerts': inAppAlerts,
         'notificationPreferences.soundEnabled': soundEnabled,
-        caregiverContact: {
-          name: caregiverName.trim(),
-          email: caregiverEmail.trim().toLowerCase(),
-          phone: caregiverPhone.trim(),
-        },
       });
-
-      if (caregiverEmail.trim()) {
-        await inviteCaregiver({
-          patientUserId: user.uid,
-          patientName: fullName.trim(),
-          patientEmail: user.email,
-          caregiverEmail: caregiverEmail.trim(),
-          caregiverName: caregiverName.trim(),
-        });
-      }
 
       toast.success('Profile setup complete!');
       navigate('/dashboard');
@@ -129,7 +105,7 @@ export default function OnboardingPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Complete Your Health Profile</h1>
             <p className="text-sm text-slate-500">
-              Personalize reminders, time zone, and optional caregiver support.
+              Personalize your medication reminders and time zone.
             </p>
           </div>
         </div>
@@ -245,41 +221,6 @@ export default function OnboardingPage() {
                 className="h-4 w-4 accent-sky-600 rounded"
               />
             </label>
-          </div>
-
-          {/* Optional caregiver */}
-          <div className="rounded-2xl bg-teal-50/50 p-4 border border-teal-100 space-y-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Caregiver Details (Optional)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Invite a family member or caregiver to monitor your adherence.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                value={caregiverName}
-                onChange={(e) => setCaregiverName(e.target.value)}
-                placeholder="Caregiver name"
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:border-teal-500"
-              />
-              <input
-                type="email"
-                value={caregiverEmail}
-                onChange={(e) => setCaregiverEmail(e.target.value)}
-                placeholder="Caregiver email"
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:border-teal-500"
-              />
-              <input
-                type="tel"
-                value={caregiverPhone}
-                onChange={(e) => setCaregiverPhone(e.target.value)}
-                placeholder="Caregiver phone"
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:border-teal-500"
-              />
-            </div>
           </div>
 
           <button

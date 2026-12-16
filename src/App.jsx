@@ -15,8 +15,6 @@ import NotificationsPage from './pages/NotificationsPage';
 import DoseTrackingPage from './pages/DoseTrackingPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import RefillStockPage from './pages/RefillStockPage';
-import CaregiverSupportPage from './pages/CaregiverSupportPage';
-import CaregiverInvitePage from './pages/CaregiverInvitePage';
 import AIAssistantPage from './pages/AIAssistantPage';
 import SettingsPage from './pages/SettingsPage';
 
@@ -28,7 +26,6 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/caregiver-invite/:token" element={<CaregiverInvitePage />} />
               <Route
                 path="/onboarding"
                 element={
@@ -53,7 +50,6 @@ export default function App() {
                 <Route path="/doses" element={<DoseTrackingPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/stock" element={<RefillStockPage />} />
-                <Route path="/caregivers" element={<CaregiverSupportPage />} />
                 <Route path="/assistant" element={<AIAssistantPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>

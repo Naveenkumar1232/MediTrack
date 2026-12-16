@@ -170,18 +170,18 @@ function buildTestMatrix() {
 
   addCase(
     'Navigation UI',
-    'Sidebar navigation links open Caregiver Support page',
-    'Click Caregiver Support nav link',
-    'Route changes to /caregivers and displays Invite a Caregiver',
+    'Sidebar navigation links open My Medicines page',
+    'Click My Medicines nav link',
+    'Route changes to /medicines and displays My Medicines',
     async ({ driver }) => {
-      const cgLink = await driver.findElement(By.css('a[href="/caregivers"]'));
-      await cgLink.click();
-      await driver.wait(until.urlContains('/caregivers'), 8000);
+      const medsLink = await driver.findElement(By.css('a[href="/medicines"]'));
+      await medsLink.click();
+      await driver.wait(until.urlContains('/medicines'), 8000);
       await driver.wait(async () => {
         const text = await driver.findElement(By.css('body')).getText();
-        return text.includes('Invite a Caregiver');
+        return text.includes('My Medicines');
       }, 8000);
-      return 'Caregiver Support page rendered';
+      return 'My Medicines page rendered';
     }
   );
 
@@ -339,13 +339,12 @@ function buildTestMatrix() {
 
   // 261-295: Protected Route & Session Token Checks (35 test cases)
   const protectedEndpoints = [
-    { path: '/api/caregivers', method: 'GET' },
-    { path: '/api/caregiver/dashboard', method: 'GET' },
     { path: '/api/assistant/history', method: 'GET' },
     { path: '/api/assistant/chat', method: 'POST' },
     { path: '/api/patient/sync', method: 'PUT' },
-    { path: '/api/patient/missed-dose', method: 'POST' },
-    { path: '/api/caregivers/invite', method: 'POST' },
+    { path: '/api/assistant/conversations/conv_test_1', method: 'GET' },
+    { path: '/api/assistant/conversations/conv_test_1', method: 'DELETE' },
+    { path: '/api/assistant/history', method: 'DELETE' },
   ];
   for (let i = 0; i < 35; i++) {
     const ep = protectedEndpoints[i % protectedEndpoints.length];
@@ -374,7 +373,6 @@ function buildTestMatrix() {
     '/doses',
     '/analytics',
     '/stock',
-    '/caregivers',
     '/assistant',
     '/settings',
   ];

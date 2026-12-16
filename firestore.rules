@@ -9,19 +9,9 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Check if the signed-in user is an active authorized caregiver for patientUserId
-    // Note: Caregiver documents use deterministic ID: `${patientUserId}_${caregiverEmailLower}`
-    function isAuthorizedCaregiver(patientUserId) {
-      return isSignedIn()
-        && request.auth.token.email != null
-        && exists(/databases/$(database)/documents/caregivers/$(patientUserId + '_' + request.auth.token.email.lower()))
-        && get(/databases/$(database)/documents/caregivers/$(patientUserId + '_' + request.auth.token.email.lower())).data.status == 'active'
-        && get(/databases/$(database)/documents/caregivers/$(patientUserId + '_' + request.auth.token.email.lower())).data.permissions.viewAdherence == true;
-    }
-
     // Users collection
     match /users/{userId} {
-      allow read: if isOwner(userId) || isAuthorizedCaregiver(userId);
+      allow read: if isOwner(userId);
       allow create: if isOwner(userId) && request.resource.data.uid == request.auth.uid;
       allow update: if isOwner(userId) && request.resource.data.uid == resource.data.uid;
       allow delete: if isOwner(userId);
@@ -29,10 +19,7 @@ service cloud.firestore {
 
     // Medicines collection
     match /medicines/{medicineId} {
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        isAuthorizedCaregiver(resource.data.userId)
-      );
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.stockQuantity >= 0;
@@ -45,10 +32,7 @@ service cloud.firestore {
 
     // Dose records collection
     match /doseRecords/{recordId} {
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        isAuthorizedCaregiver(resource.data.userId)
-      );
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
       allow update: if isSignedIn()
         && resource.data.userId == request.auth.uid
@@ -58,10 +42,7 @@ service cloud.firestore {
 
     // Reminders collection
     match /reminders/{reminderId} {
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        isAuthorizedCaregiver(resource.data.userId)
-      );
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
       allow update: if isSignedIn()
         && resource.data.userId == request.auth.uid
@@ -71,38 +52,12 @@ service cloud.firestore {
 
     // Notifications collection
     match /notifications/{notificationId} {
-      allow read: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        (isAuthorizedCaregiver(resource.data.userId) && resource.data.type == 'missed_dose')
-      );
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
       allow update: if isSignedIn()
         && resource.data.userId == request.auth.uid
         && request.resource.data.userId == resource.data.userId;
       allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-    }
-
-    // Caregivers collection (document ID format: patientUserId_caregiverEmailLower)
-    match /caregivers/{caregiverId} {
-      allow read: if isSignedIn() && (
-        resource.data.patientUserId == request.auth.uid ||
-        resource.data.caregiverUserId == request.auth.uid ||
-        (request.auth.token.email != null && resource.data.caregiverEmail == request.auth.token.email.lower())
-      );
-      allow create: if isSignedIn()
-        && request.resource.data.patientUserId == request.auth.uid
-        && caregiverId == (request.auth.uid + '_' + request.resource.data.caregiverEmail.lower());
-      allow update: if isSignedIn() && (
-        resource.data.patientUserId == request.auth.uid ||
-        (request.auth.token.email != null
-          && resource.data.caregiverEmail == request.auth.token.email.lower()
-          && request.resource.data.patientUserId == resource.data.patientUserId
-          && request.resource.data.caregiverEmail == resource.data.caregiverEmail)
-      );
-      allow delete: if isSignedIn() && (
-        resource.data.patientUserId == request.auth.uid ||
-        (request.auth.token.email != null && resource.data.caregiverEmail == request.auth.token.email.lower())
-      );
     }
 
     // Stock history collection

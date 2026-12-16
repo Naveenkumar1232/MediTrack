@@ -1,4 +1,4 @@
-name: MediTrack Full Test Suite (Selenium, Appium, Security & Load)
+name: MediTrack Full Test Suite (Selenium, Appium, Unit, Validation, Security & Load)
 
 on:
   push:
@@ -76,15 +76,28 @@ jobs:
       - name: 2. Run Appium Mobile E2E Tests (300+ Cases)
         run: npm run test:appium
 
-      - name: 3. Run Security Assessment (SAST, DAST & Dependencies)
+      - name: 3. Run API Unit & Integration Tests (300 Cases)
+        env:
+          APP_BASE_URL: "http://127.0.0.1:5173"
+        run: npm run test:unit
+
+      - name: 4. Run Validation & Business Logic Tests (300 Cases)
+        env:
+          APP_BASE_URL: "http://127.0.0.1:5173"
+        run: npm run test:validation
+
+      - name: 5. Run Security Assessment (SAST, DAST & Dependencies)
         run: npm run test:security
 
-      - name: 4. Run Baseline Load Test (100 Virtual Users for 1 Minute)
+      - name: 6. Run Baseline Load Test (100 Virtual Users for 1 Minute)
         env:
           APP_BASE_URL: "http://127.0.0.1:5173"
           LOAD_VUS: "100"
           LOAD_DURATION_MS: "60000"
         run: npm run test:load
+
+      - name: 7. Generate Master Excel Dashboard (5 Suites - 1,500+ Cases)
+        run: npm run report:master
 
       - name: Print Server Logs on Failure
         if: failure()
@@ -100,8 +113,11 @@ jobs:
           echo "## MediTrack Automated QA & Security Results" >> "$GITHUB_STEP_SUMMARY"
           echo "- Selenium Web E2E Excel: \`selenium-tests/reports/selenium-login-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Appium Mobile E2E Excel: \`appium-tests/reports/appium-mobile-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API Unit & Integration Excel: \`unit-tests/reports/unit-api-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Validation & Business Logic Excel: \`validation-tests/reports/validation-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Security Assessment Excel & MD: \`Vulnerability Test Results/\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Load Test Excel (100 VUs / 1 min): \`load-tests/reports/load-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Master Consolidated Excel Dashboard: \`reports/meditrack-master-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
           if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
             echo "" >> "$GITHUB_STEP_SUMMARY"
             cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
@@ -113,8 +129,11 @@ jobs:
         with:
           name: meditrack-all-test-excel-reports
           path: |
+            reports/meditrack-master-test-report.xlsx
             selenium-tests/reports/selenium-login-test-report.xlsx
             appium-tests/reports/appium-mobile-test-report.xlsx
+            unit-tests/reports/unit-api-test-report.xlsx
+            validation-tests/reports/validation-test-report.xlsx
             load-tests/reports/load-test-report.xlsx
             Vulnerability Test Results/
           retention-days: 30

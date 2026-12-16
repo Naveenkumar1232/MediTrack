@@ -56,3 +56,10 @@ export async function clearAllAssistantHistory() {
     method: 'DELETE',
   });
 }
+
+export async function syncPatientSnapshotToBackend(payload) {
+  return assistantRequest('/api/patient/sync', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}

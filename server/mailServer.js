@@ -1,31 +1,19 @@
 import { createServer } from 'node:http';
-import nodemailer from 'nodemailer';
 import {
   authenticateLocalUser,
   clearUserChatHistory,
-  createCaregiverInvitation,
   createOrAppendChatTurn,
   createSession,
   deleteSession,
   deleteUserConversation,
   ensureDemoUser,
-  getCaregiverDashboard,
   getSessionUser,
   getUserConversationWithMessages,
   getUserSnapshot,
-  listPatientCaregivers,
   listUserConversations,
-  markCaregiverNotificationRead,
-  recordMissedDoseAlert,
   registerLocalUser,
-  removeCaregiver,
-  resendCaregiverInvitation,
-  respondToInvitation,
-  respondToPendingInviteById,
-  updateCaregiverPermissions,
   upsertPatientSnapshot,
-  validateInvitationToken,
-} from './caregiverStore.js';
+} from './dataStore.js';
 import { generateAssistantReply } from './aiAssistantService.js';
 
 const port = Number(process.env.MAIL_API_PORT || 3001);
@@ -94,108 +82,6 @@ function requireAuth(request) {
     throw err;
   }
   return { user, token };
-}
-
-function isSmtpConfigured() {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
-  return Boolean(SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS);
-}
-
-function createSmtpTransporter() {
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
-  return nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT),
-    secure: Number(SMTP_PORT) === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
-  });
-}
-
-async function trySendInviteEmail({ invitation, rawToken }) {
-  const inviteLink = `${appBaseUrl}/caregiver-invite/${rawToken}`;
-
-  if (!isSmtpConfigured()) {
-    return {
-      emailSent: false,
-      inviteLink,
-      emailMessage:
-        'Invitation saved as Pending. Gmail SMTP is not configured in .env (set SMTP_USER and SMTP_PASS to send emails automatically). You can share the invitation link directly.',
-    };
-  }
-
-  const { SMTP_USER, SMTP_FROM } = process.env;
-  const requestedPermissions = [
-    invitation.permissions?.viewAdherence && 'Adherence & medicine status',
-    invitation.permissions?.missedDoseAlerts && 'Missed-dose alerts',
-  ].filter(Boolean);
-
-  const transporter = createSmtpTransporter();
-  try {
-    await transporter.sendMail({
-      from: SMTP_FROM || SMTP_USER,
-      to: invitation.caregiverEmail,
-      replyTo: invitation.patientEmail || undefined,
-      subject: `${invitation.patientName} invited you as a Caregiver on MediTrack`,
-      text: [
-        `Hello${invitation.caregiverName ? ` ${invitation.caregiverName}` : ''},`,
-        '',
-        `${invitation.patientName} (${invitation.patientEmail}) invited you to be a caregiver on MediTrack.`,
-        `Granted permissions: ${requestedPermissions.join(', ') || 'None selected'}.`,
-        '',
-        'Open the secure invitation link below to review and accept or reject the invitation:',
-        inviteLink,
-        '',
-        `This link expires on ${new Date(invitation.expiresAt).toLocaleString()}.`,
-      ].join('\n'),
-    });
-    return {
-      emailSent: true,
-      inviteLink,
-      emailMessage: `Invitation email sent to ${invitation.caregiverEmail}.`,
-    };
-  } catch (error) {
-    console.error(`Gmail SMTP send failed (${error.code || 'SMTP error'}).`);
-    return {
-      emailSent: false,
-      inviteLink,
-      emailMessage:
-        'Invitation saved as Pending, but Gmail SMTP could not send the email. Check SMTP_USER and SMTP_PASS in .env or share the invitation link manually.',
-    };
-  } finally {
-    transporter.close();
-  }
-}
-
-async function trySendMissedDoseEmails({ alerts, patientName }) {
-  if (!isSmtpConfigured() || alerts.length === 0) return;
-  const { SMTP_USER, SMTP_FROM } = process.env;
-  const transporter = createSmtpTransporter();
-  try {
-    for (const alert of alerts) {
-      await transporter.sendMail({
-        from: SMTP_FROM || SMTP_USER,
-        to: alert.caregiverEmail,
-        subject: `MediTrack Missed-Dose Alert: ${patientName} (${alert.medicineName})`,
-        text: [
-          `Hello,`,
-          '',
-          `${patientName} missed a scheduled medication dose:`,
-          `- Medicine: ${alert.medicineName}${alert.dosage ? ` (${alert.dosage})` : ''}`,
-          `- Scheduled Time: ${alert.doseDate} at ${alert.scheduledTime}`,
-          `- Alert Time: ${new Date(alert.missedAt).toLocaleString()}`,
-          '',
-          `Sign in to MediTrack (${appBaseUrl}/caregivers) to review details.`,
-        ].join('\n'),
-      });
-    }
-  } catch (error) {
-    console.error(`Missed-dose email alert failed (${error.code || 'SMTP error'}).`);
-  } finally {
-    transporter.close();
-  }
 }
 
 const server = createServer(async (request, response) => {
@@ -286,101 +172,7 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    // --- INVITATION TOKEN VALIDATION (PUBLIC READ-ONLY PREVIEW) ---
-    if (pathname === '/api/caregivers/invite/validate' && method === 'GET') {
-      const rawToken = url.searchParams.get('token') || '';
-      if (!rawToken) {
-        respond(response, 400, { error: 'Invitation token is required.' });
-        return;
-      }
-      const invitation = validateInvitationToken(rawToken);
-      respond(response, 200, { invitation });
-      return;
-    }
-
-    if (pathname === '/api/caregivers/invite/respond' && method === 'POST') {
-      const { user } = requireAuth(request);
-      const body = await readJsonBody(request);
-      const invitation = respondToInvitation({
-        rawToken: body.token,
-        action: body.action,
-        user,
-      });
-      respond(response, 200, { invitation });
-      return;
-    }
-
-    // --- PATIENT CAREGIVER MANAGEMENT ---
-    if (pathname === '/api/caregivers' && method === 'GET') {
-      const { user } = requireAuth(request);
-      const caregivers = listPatientCaregivers(user.userId);
-      respond(response, 200, { caregivers, smtpConfigured: isSmtpConfigured() });
-      return;
-    }
-
-    if (pathname === '/api/caregivers/invite' && method === 'POST') {
-      const { user } = requireAuth(request);
-      const body = await readJsonBody(request);
-      const { invitation, rawToken } = createCaregiverInvitation({
-        patientUserId: user.userId,
-        patientName: body.patientName || user.fullName,
-        patientEmail: user.email,
-        caregiverName: body.caregiverName,
-        caregiverEmail: body.caregiverEmail,
-        permissions: body.permissions,
-      });
-
-      const emailResult = await trySendInviteEmail({ invitation, rawToken });
-      respond(response, 201, {
-        invitation,
-        ...emailResult,
-      });
-      return;
-    }
-
-    const resendMatch = pathname.match(/^\/api\/caregivers\/([^/]+)\/resend$/);
-    if (resendMatch && method === 'POST') {
-      const { user } = requireAuth(request);
-      const invitationId = decodeURIComponent(resendMatch[1]);
-      const { invitation, rawToken } = resendCaregiverInvitation({
-        invitationId,
-        patientUserId: user.userId,
-      });
-      const emailResult = await trySendInviteEmail({ invitation, rawToken });
-      respond(response, 200, {
-        invitation,
-        ...emailResult,
-      });
-      return;
-    }
-
-    const permMatch = pathname.match(/^\/api\/caregivers\/([^/]+)\/permissions$/);
-    if (permMatch && method === 'PATCH') {
-      const { user } = requireAuth(request);
-      const invitationId = decodeURIComponent(permMatch[1]);
-      const body = await readJsonBody(request);
-      const invitation = updateCaregiverPermissions({
-        invitationId,
-        patientUserId: user.userId,
-        permissions: body.permissions,
-      });
-      respond(response, 200, { invitation });
-      return;
-    }
-
-    const caregiverIdMatch = pathname.match(/^\/api\/caregivers\/([^/]+)$/);
-    if (caregiverIdMatch && method === 'DELETE') {
-      const { user } = requireAuth(request);
-      const invitationId = decodeURIComponent(caregiverIdMatch[1]);
-      removeCaregiver({
-        invitationId,
-        patientUserId: user.userId,
-      });
-      respond(response, 200, { removed: true });
-      return;
-    }
-
-    // --- PATIENT SNAPSHOT SYNC & MISSED DOSE TRIGGER ---
+    // --- PATIENT SNAPSHOT SYNC ---
     if (pathname === '/api/patient/sync' && method === 'PUT') {
       const { user } = requireAuth(request);
       const body = await readJsonBody(request, 2_000_000);
@@ -394,68 +186,6 @@ const server = createServer(async (request, response) => {
         doseRecords: body.doseRecords,
       });
       respond(response, 200, { synced: true });
-      return;
-    }
-
-    if (pathname === '/api/patient/missed-dose' && method === 'POST') {
-      const { user } = requireAuth(request);
-      const body = await readJsonBody(request);
-      if (!body.medicineId || !body.doseDate || !body.scheduledTime) {
-        respond(response, 400, {
-          error: 'medicineId, doseDate, and scheduledTime are required.',
-        });
-        return;
-      }
-      const alerts = recordMissedDoseAlert({
-        patientUserId: user.userId,
-        patientName: body.patientName || user.fullName,
-        medicineId: body.medicineId,
-        medicineName: body.medicineName,
-        dosage: body.dosage,
-        doseDate: body.doseDate,
-        scheduledTime: body.scheduledTime,
-        missedAt: body.missedAt,
-      });
-      // Fire-and-forget email alerts for newly created missed-dose alerts
-      trySendMissedDoseEmails({
-        alerts,
-        patientName: body.patientName || user.fullName,
-      });
-      respond(response, 200, { createdCount: alerts.length, alerts });
-      return;
-    }
-
-    // --- CAREGIVER DASHBOARD & NOTIFICATIONS ---
-    if (pathname === '/api/caregiver/dashboard' && method === 'GET') {
-      const { user } = requireAuth(request);
-      const dashboard = getCaregiverDashboard(user);
-      respond(response, 200, dashboard);
-      return;
-    }
-
-    const respondByIdMatch = pathname.match(/^\/api\/caregiver\/invitations\/([^/]+)\/respond$/);
-    if (respondByIdMatch && method === 'POST') {
-      const { user } = requireAuth(request);
-      const invitationId = decodeURIComponent(respondByIdMatch[1]);
-      const body = await readJsonBody(request);
-      const invitation = respondToPendingInviteById({
-        invitationId,
-        action: body.action,
-        user,
-      });
-      respond(response, 200, { invitation });
-      return;
-    }
-
-    const notifReadMatch = pathname.match(/^\/api\/caregiver\/notifications\/([^/]+)\/read$/);
-    if (notifReadMatch && method === 'POST') {
-      const { user } = requireAuth(request);
-      const notificationId = decodeURIComponent(notifReadMatch[1]);
-      const notification = markCaregiverNotificationRead({
-        notificationId,
-        caregiverEmail: user.email,
-      });
-      respond(response, 200, { notification });
       return;
     }
 

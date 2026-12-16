@@ -163,7 +163,7 @@ function checkMedicalSafety(question) {
 
   // 1. Emergency detection
   if (
-    /\b(chest pain|trouble breathing|difficulty breathing|can'?t breathe|overdose|took too many|anaphylaxis|throat swelling|severe allergic|unconscious|seizure|suicid)\b/.test(
+    /\b(chest pain|trouble breathing|difficulty breathing|can'?t breathe|overdose|took too many|anaphylaxis|throat\s+(is\s+)?swelling|swollen throat|tongue\s+(is\s+)?swelling|severe allergic|unconscious|seizure|suicid)\b/.test(
       q
     )
   ) {

@@ -89,15 +89,15 @@ function buildMobileTestMatrix() {
   addCase(
     'Mobile Drawer Navigation',
     'iPhone 14 (390x844)',
-    'Open mobile navigation drawer and tap Caregiver Support',
-    'Drawer opens and navigates to /caregivers',
+    'Open mobile navigation drawer and tap My Medicines',
+    'Drawer opens and navigates to /medicines',
     async ({ driver }) => {
       const menuBtn = await driver.findElement(
         By.css('button[aria-label="Open navigation menu"]')
       );
       await menuBtn.click();
       await driver.wait(async () => {
-        const links = await driver.findElements(By.css('a[href="/caregivers"]'));
+        const links = await driver.findElements(By.css('a[href="/medicines"]'));
         for (const l of links) {
           if (await l.isDisplayed()) {
             await l.click();
@@ -106,26 +106,26 @@ function buildMobileTestMatrix() {
         }
         return false;
       }, 5000);
-      await driver.wait(until.urlContains('/caregivers'), 8000);
-      return 'Mobile drawer navigated to /caregivers';
+      await driver.wait(until.urlContains('/medicines'), 8000);
+      return 'Mobile drawer navigated to /medicines';
     }
   );
 
   addCase(
-    'Mobile Caregiver UI',
+    'Mobile Medicines UI',
     'iPhone 14 (390x844)',
-    'Caregiver Support page fits cleanly on 390px screen',
-    'Invite form and Caregiver Dashboard fit without horizontal scroll',
+    'My Medicines page fits cleanly on 390px screen',
+    'My Medicines cards fit without horizontal scroll',
     async ({ driver }) => {
       await driver.wait(async () => {
         const txt = await driver.findElement(By.css('body')).getText();
-        return txt.includes('Invite a Caregiver') && txt.includes('Caregiver Dashboard');
+        return txt.includes('My Medicines');
       }, 8000);
       const overflow = await driver.executeScript(
         'return document.documentElement.scrollWidth <= document.documentElement.clientWidth;'
       );
       assert.equal(overflow, true);
-      return 'Caregiver Support responsive layout verified';
+      return 'My Medicines responsive layout verified';
     }
   );
 
@@ -325,67 +325,64 @@ function buildMobileTestMatrix() {
     }
   }
 
-  // 111-210: Mobile Caregiver & Invite Link E2E Matrix (100 test cases)
+  // 111-210: Mobile Protected API & Assistant Validation Matrix (100 test cases)
   for (let i = 0; i < 100; i++) {
     const dev = devices[i % devices.length];
     const variant = i % 4;
     if (variant === 0) {
       addCase(
-        'Mobile Caregiver Validation',
+        'Mobile Assistant Validation',
         dev,
-        `Mobile caregiver invite rejects invalid email #${i + 1}`,
-        'HTTP 400 invalid email',
+        `Mobile AI Assistant rejects empty message #${i + 1}`,
+        'HTTP 400 validation error',
         async ({ api, demoToken }) => {
           const res = await api(
-            '/api/caregivers/invite',
+            '/api/assistant/chat',
             'POST',
-            { caregiverEmail: `invalid_cg_${i}` },
+            { message: '   ' },
             demoToken
           );
           assert.equal(res.status, 400);
-          return 'Rejected invalid caregiver email';
+          return 'Rejected empty assistant message';
         }
       );
     } else if (variant === 1) {
       addCase(
-        'Mobile Caregiver Validation',
+        'Mobile Conversation Protection',
         dev,
-        `Mobile caregiver invite rejects self-invitation #${i + 1}`,
-        'HTTP 400 self-invite blocked',
+        `Mobile AI Assistant returns 404 for unknown conversation ID #${i + 1}`,
+        'HTTP 404 Not Found',
         async ({ api, demoToken }) => {
           const res = await api(
-            '/api/caregivers/invite',
-            'POST',
-            { caregiverEmail: 'demo@meditrack.app' },
+            `/api/assistant/conversations/missing_conv_${i}`,
+            'GET',
+            undefined,
             demoToken
           );
-          assert.equal(res.status, 400);
-          return 'Self-invite blocked';
+          assert.equal(res.status, 404);
+          return 'Missing conversation rejected (404)';
         }
       );
     } else if (variant === 2) {
       addCase(
-        'Mobile Deep Link Validation',
+        'Mobile Session Access Control',
         dev,
-        `Mobile invite deep-link rejects tampered token #${i + 1}`,
-        'HTTP 404 invalid token',
+        `Mobile patient snapshot sync blocks unauthenticated request #${i + 1}`,
+        'HTTP 401 Unauthorized',
         async ({ api }) => {
-          const res = await api(
-            `/api/caregivers/invite/validate?token=tampered_${i}_${Date.now()}`,
-            'GET'
-          );
-          assert.equal(res.status, 404);
-          return 'Invalid deep-link token rejected (404)';
+          const res = await api('/api/patient/sync', 'PUT', { medicines: [] });
+          assert.equal(res.status, 401);
+          return '401 Unauthorized enforced on /api/patient/sync';
         }
       );
     } else {
       addCase(
-        'Mobile Caregiver Access Control',
+        'Mobile Assistant Access Control',
         dev,
-        `Mobile caregiver dashboard blocks unauthenticated request #${i + 1}`,
+        `Mobile AI history blocks unauthenticated request #${i + 1}`,
         'HTTP 401 Unauthorized',
         async ({ api }) => {
-          const res = await api('/api/caregiver/dashboard', 'GET');
+          const res = await api('/api/assistant/history', 'GET');
           assert.equal(res.status, 401);
           return '401 Unauthorized enforced';
         }
@@ -637,7 +634,7 @@ async function main() {
       const t0 = Date.now();
       try {
         let actual;
-        if (!driver && tc.category.startsWith('Mobile ') && !tc.category.includes('Auth Validation') && !tc.category.includes('Session') && !tc.category.includes('Caregiver') && !tc.category.includes('Deep Link') && !tc.category.includes('AI')) {
+        if (!driver && tc.category.startsWith('Mobile ') && !tc.category.includes('Auth Validation') && !tc.category.includes('Session') && !tc.category.includes('Assistant') && !tc.category.includes('Conversation') && !tc.category.includes('AI')) {
           const res = await fetch(`${BASE_URL}/login`);
           assert.equal(res.status, 200);
           actual = 'Mobile SPA HTTP 200 verified';

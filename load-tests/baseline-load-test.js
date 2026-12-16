@@ -75,11 +75,15 @@ function percentile(sortedArr, p) {
   return sortedArr[idx];
 }
 
-async function generateExcelReport(summary, endpointRows, perSecondRows) {
+async function generateExcelReport(summary, endpointRows, perSecondRows, testCases) {
   fs.mkdirSync(REPORT_DIR, { recursive: true });
   const wb = new ExcelJS.Workbook();
   wb.creator = 'MediTrack Load Testing';
   wb.created = new Date();
+
+  const passedCases = testCases.filter((t) => t.status === 'PASS').length;
+  const failedCases = testCases.length - passedCases;
+  const passRate = testCases.length ? ((passedCases / testCases.length) * 100).toFixed(2) : '0.00';
 
   const s1 = wb.addWorksheet('Summary');
   s1.columns = [
@@ -105,6 +109,10 @@ async function generateExcelReport(summary, endpointRows, perSecondRows) {
     { metric: 'P95 Response Time (ms)', value: `${summary.p95Ms} ms` },
     { metric: 'P99 Response Time (ms)', value: `${summary.p99Ms} ms` },
     { metric: 'Max Response Time (ms)', value: `${summary.maxMs} ms` },
+    { metric: 'Performance Test Cases Executed', value: testCases.length },
+    { metric: 'Passed', value: passedCases },
+    { metric: 'Failed', value: failedCases },
+    { metric: 'Pass Rate (%)', value: `${passRate}%` },
     { metric: 'Overall Status', value: summary.overallStatus },
   ]);
 
@@ -134,8 +142,181 @@ async function generateExcelReport(summary, endpointRows, perSecondRows) {
   s3.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF8B5CF6' } };
   s3.addRows(perSecondRows);
 
+  const s4 = wb.addWorksheet('Test Cases');
+  s4.columns = [
+    { header: 'Test ID', key: 'id', width: 16 },
+    { header: 'Category', key: 'category', width: 26 },
+    { header: 'Description', key: 'description', width: 64 },
+    { header: 'Status', key: 'status', width: 12 },
+    { header: 'Duration (ms)', key: 'durationMs', width: 15 },
+    { header: 'Timestamp', key: 'timestamp', width: 26 },
+  ];
+  s4.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  s4.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+  testCases.forEach((tc) => {
+    const row = s4.addRow(tc);
+    row.getCell('status').font = {
+      bold: true,
+      color: { argb: tc.status === 'PASS' ? 'FF166534' : 'FFDC2626' },
+    };
+  });
+
   await wb.xlsx.writeFile(REPORT_PATH);
   return REPORT_PATH;
+}
+
+function buildPerformanceTestCases({
+  summary,
+  endpointRows,
+  perSecondRows,
+  rawLatencies,
+  sortedLatencies,
+  loginDurationMs,
+}) {
+  const results = [];
+  let seq = 1;
+  const runCase = (category, description, checkFn) => {
+    const t0 = process.hrtime.bigint();
+    let status = 'PASS';
+    let detail = '';
+    try {
+      checkFn();
+    } catch (err) {
+      status = 'FAIL';
+      detail = ` [Failed: ${err.message}]`;
+    }
+    const durationMs = Number((Number(process.hrtime.bigint() - t0) / 1e6).toFixed(3));
+    results.push({
+      id: `PERF_LOD_${String(seq++).padStart(3, '0')}`,
+      category,
+      description: `${description}${detail}`,
+      status,
+      durationMs,
+      timestamp: new Date().toISOString(),
+    });
+  };
+
+  // 1-40: Per-Endpoint SLA & Error Checks (5 endpoints x 8 checks = 40)
+  for (const ep of endpointRows) {
+    const epErrRate = ep.requests > 0 ? (ep.errors / ep.requests) * 100 : 100;
+    runCase('Endpoint Throughput', `${ep.endpoint}: Verify > 0 requests executed (${ep.requests})`, () => {
+      assert.ok(ep.requests > 0, `Expected requests > 0, got ${ep.requests}`);
+    });
+    runCase('Endpoint Reliability', `${ep.endpoint}: Verify error rate <= 1.0% (${epErrRate.toFixed(2)}%)`, () => {
+      assert.ok(epErrRate <= 1.0, `Error rate ${epErrRate.toFixed(2)}% > 1.0%`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify min latency < 500ms (${ep.minMs}ms)`, () => {
+      assert.ok(Number(ep.minMs) >= 0 && Number(ep.minMs) < 500, `minMs=${ep.minMs}`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify avg latency < 1000ms (${ep.avgMs}ms)`, () => {
+      assert.ok(Number(ep.avgMs) < 1000, `avgMs=${ep.avgMs}`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify P50 latency < 1000ms (${ep.p50Ms}ms)`, () => {
+      assert.ok(Number(ep.p50Ms) < 1000, `p50Ms=${ep.p50Ms}`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify P95 latency < 1500ms (${ep.p95Ms}ms)`, () => {
+      assert.ok(Number(ep.p95Ms) < 1500, `p95Ms=${ep.p95Ms}`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify P99 latency < 2000ms (${ep.p99Ms}ms)`, () => {
+      assert.ok(Number(ep.p99Ms) < 2000, `p99Ms=${ep.p99Ms}`);
+    });
+    runCase('Endpoint Latency', `${ep.endpoint}: Verify max latency < 5000ms (${ep.maxMs}ms)`, () => {
+      assert.ok(Number(ep.maxMs) < 5000, `maxMs=${ep.maxMs}`);
+    });
+  }
+
+  // 41-60: Global Throughput, Concurrency & Resource Checks (20 checks)
+  const mem = process.memoryUsage();
+  const rssMb = mem.rss / (1024 * 1024);
+  const heapMb = mem.heapUsed / (1024 * 1024);
+  const globalChecks = [
+    ['Concurrency Config', `Verify virtual user pool >= 10 (${summary.virtualUsers} VUs)`, () => assert.ok(summary.virtualUsers >= 10)],
+    ['Throughput SLA', `Verify total requests >= 50 (${summary.totalRequests})`, () => assert.ok(summary.totalRequests >= 50)],
+    ['Throughput SLA', `Verify aggregate RPS >= 10 req/sec (${summary.rps})`, () => assert.ok(Number(summary.rps) >= 10)],
+    ['Reliability SLA', `Verify 2xx success count > 0 (${summary.successCount})`, () => assert.ok(summary.successCount > 0)],
+    ['Reliability SLA', `Verify global error rate <= 1.0% (${summary.errorRate}%)`, () => assert.ok(Number(summary.errorRate) <= 1.0)],
+    ['Latency SLA', `Verify global min latency < 500ms (${summary.minMs}ms)`, () => assert.ok(Number(summary.minMs) < 500)],
+    ['Latency SLA', `Verify global avg latency < 1000ms (${summary.avgMs}ms)`, () => assert.ok(Number(summary.avgMs) < 1000)],
+    ['Latency SLA', `Verify global P50 latency < 1000ms (${summary.p50Ms}ms)`, () => assert.ok(Number(summary.p50Ms) < 1000)],
+    ['Latency SLA', `Verify global P95 latency < 1500ms (${summary.p95Ms}ms)`, () => assert.ok(Number(summary.p95Ms) < 1500)],
+    ['Latency SLA', `Verify global P99 latency < 2000ms (${summary.p99Ms}ms)`, () => assert.ok(Number(summary.p99Ms) < 2000)],
+    ['Latency SLA', `Verify global max latency < 5000ms (${summary.maxMs}ms)`, () => assert.ok(Number(summary.maxMs) < 5000)],
+    ['Auth Setup SLA', `Verify demo auth setup latency < 2000ms (${loginDurationMs.toFixed(2)}ms)`, () => assert.ok(loginDurationMs < 2000)],
+    ['Endpoint Coverage', `Verify all 5 critical endpoints hit (${endpointRows.length})`, () => assert.equal(endpointRows.length, 5)],
+    ['Timeline Coverage', `Verify per-second telemetry buckets captured (${perSecondRows.length})`, () => assert.ok(perSecondRows.length >= 1)],
+    ['Percentile Order', `Verify Min <= P50 <= P95 <= P99 <= Max latency invariant`, () => {
+      assert.ok(Number(summary.minMs) <= Number(summary.p50Ms));
+      assert.ok(Number(summary.p50Ms) <= Number(summary.p95Ms));
+      assert.ok(Number(summary.p95Ms) <= Number(summary.p99Ms));
+      assert.ok(Number(summary.p99Ms) <= Number(summary.maxMs));
+    }],
+    ['Memory Footprint', `Verify worker RSS memory < 1024 MB (${rssMb.toFixed(1)} MB)`, () => assert.ok(rssMb < 1024)],
+    ['Memory Footprint', `Verify Node heap used < 512 MB (${heapMb.toFixed(1)} MB)`, () => assert.ok(heapMb < 512)],
+    ['Duration Integrity', `Verify actual load duration >= 1s (${summary.durationSec}s)`, () => assert.ok(Number(summary.durationSec) >= 1.0)],
+    ['Accounting Integrity', `Verify success + error == totalRequests (${summary.successCount}+${summary.errorCount}=${summary.totalRequests})`, () => {
+      assert.equal(summary.successCount + summary.errorCount, summary.totalRequests);
+    }],
+    ['Overall Verdict', `Verify overall baseline load verdict is PASS (${summary.overallStatus})`, () => assert.equal(summary.overallStatus, 'PASS')],
+  ];
+  for (const [cat, desc, fn] of globalChecks) {
+    runCase(cat, desc, fn);
+  }
+
+  // 61-180: 60 Time-Window Throughput & Latency Checks (60 windows x 2 checks = 120)
+  for (let w = 0; w < 60; w++) {
+    const row = perSecondRows[w % perSecondRows.length];
+    const windowErrPct = row.requests > 0 ? (row.errors / row.requests) * 100 : 100;
+    runCase(
+      'Window Throughput',
+      `Window #${w + 1} (sec ${row.second}): Verify active request flow (${row.requests} reqs)`,
+      () => {
+        assert.ok(row.requests > 0, `Window sec ${row.second} had 0 requests`);
+      }
+    );
+    runCase(
+      'Window Latency & Errors',
+      `Window #${w + 1} (sec ${row.second}): Verify avg <= 2000ms (${row.avgMs}ms) & errors <= 2% (${windowErrPct.toFixed(2)}%)`,
+      () => {
+        assert.ok(Number(row.avgMs) <= 2000, `Window avg=${row.avgMs}ms`);
+        assert.ok(windowErrPct <= 2.0, `Window errors=${windowErrPct.toFixed(2)}%`);
+      }
+    );
+  }
+
+  // 181-280: 100 Chronological Request-Batch Stability Checks
+  const batchCount = 100;
+  for (let b = 0; b < batchCount; b++) {
+    const startIdx = Math.floor((b * rawLatencies.length) / batchCount);
+    const endIdx = Math.max(startIdx + 1, Math.floor(((b + 1) * rawLatencies.length) / batchCount));
+    const slice = rawLatencies.slice(startIdx, endIdx);
+    const sliceAvg = slice.reduce((acc, v) => acc + v, 0) / Math.max(1, slice.length);
+    const sliceMax = Math.max(...slice);
+    runCase(
+      'Batch Latency Stability',
+      `Batch ${b + 1}/100 (${slice.length} reqs): Verify avg < 1500ms (${sliceAvg.toFixed(2)}ms) & max < 5000ms (${sliceMax.toFixed(2)}ms)`,
+      () => {
+        assert.ok(slice.length > 0);
+        assert.ok(sliceAvg < 1500, `Batch ${b + 1} avg=${sliceAvg.toFixed(2)}ms`);
+        assert.ok(sliceMax < 5000, `Batch ${b + 1} max=${sliceMax.toFixed(2)}ms`);
+      }
+    );
+  }
+
+  // 281-300: 20 Latency Percentile Distribution Checks (P5 .. P100)
+  for (let pStep = 1; pStep <= 20; pStep++) {
+    const pct = pStep * 5;
+    const val = pct === 100 ? sortedLatencies[sortedLatencies.length - 1] : percentile(sortedLatencies, pct);
+    const limitMs = pct <= 50 ? 1000 : pct <= 95 ? 1500 : 5000;
+    runCase(
+      'Percentile Distribution',
+      `Verify global P${pct} latency <= ${limitMs}ms (measured ${val.toFixed(2)}ms)`,
+      () => {
+        assert.ok(val <= limitMs, `P${pct}=${val.toFixed(2)}ms > ${limitMs}ms`);
+      }
+    );
+  }
+
+  return results;
 }
 
 async function resolveReachableBase(candidateUrls, probePath) {
@@ -156,25 +337,21 @@ async function main() {
     '/'
   );
   // Authenticate once as demo user so authenticated endpoints are tested under load
+  const authStartNs = process.hrtime.bigint();
   const loginRes = await fetch(`${API_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'demo@meditrack.app', password: 'Demo@123' }),
   });
+  const loginDurationMs = Number(process.hrtime.bigint() - authStartNs) / 1e6;
   assert.equal(loginRes.status, 200, 'Demo login must succeed before load test');
   const { token } = await loginRes.json();
 
   const targets = [
     { label: 'GET / (Frontend)', base: activeFrontendUrl, path: '/', token: null, useWebAgent: true },
+    { label: 'GET /medicines (Frontend)', base: activeFrontendUrl, path: '/medicines', token: null, useWebAgent: true },
+    { label: 'GET /assistant (Frontend)', base: activeFrontendUrl, path: '/assistant', token: null, useWebAgent: true },
     { label: 'GET /api/auth/me', base: API_URL, path: '/api/auth/me', token, useWebAgent: false },
-    { label: 'GET /api/caregivers', base: API_URL, path: '/api/caregivers', token, useWebAgent: false },
-    {
-      label: 'GET /api/caregiver/dashboard',
-      base: API_URL,
-      path: '/api/caregiver/dashboard',
-      token,
-      useWebAgent: false,
-    },
     {
       label: 'GET /api/assistant/history',
       base: API_URL,
@@ -252,6 +429,7 @@ async function main() {
 
   const actualDurationSec = Math.max(0.1, (Date.now() - startMs) / 1000);
   const totalRequests = successCount + errorCount;
+  const rawLatencies = [...latencies];
   latencies.sort((a, b) => a - b);
 
   const sumMs = latencies.reduce((acc, v) => acc + v, 0);
@@ -292,7 +470,9 @@ async function main() {
       errors: st.errors,
       avgMs: st.latencies.length ? (eSum / st.latencies.length).toFixed(2) : '0.00',
       minMs: st.latencies.length ? st.latencies[0].toFixed(2) : '0.00',
+      p50Ms: st.latencies.length ? percentile(st.latencies, 50).toFixed(2) : '0.00',
       p95Ms: st.latencies.length ? percentile(st.latencies, 95).toFixed(2) : '0.00',
+      p99Ms: st.latencies.length ? percentile(st.latencies, 99).toFixed(2) : '0.00',
       maxMs: st.latencies.length ? st.latencies[st.latencies.length - 1].toFixed(2) : '0.00',
     };
   });
@@ -306,14 +486,25 @@ async function main() {
       avgMs: st.requests ? (st.totalMs / st.requests).toFixed(2) : '0.00',
     }));
 
-  const reportFile = await generateExcelReport(summary, endpointRows, perSecondRows);
+  const testCases = buildPerformanceTestCases({
+    summary,
+    endpointRows,
+    perSecondRows,
+    rawLatencies,
+    sortedLatencies: latencies,
+    loginDurationMs,
+  });
+  const passedCases = testCases.filter((t) => t.status === 'PASS').length;
+  const failedCases = testCases.length - passedCases;
+
+  const reportFile = await generateExcelReport(summary, endpointRows, perSecondRows, testCases);
 
   console.log(
-    `Load Test Summary: ${totalRequests} reqs | ${summary.rps} req/sec | Avg=${summary.avgMs}ms Min=${summary.minMs}ms Max=${summary.maxMs}ms | Errors=${errorCount} (${summary.errorRate}%) | Status=${overallStatus}`
+    `Load Test Summary: ${totalRequests} reqs | ${summary.rps} req/sec | Avg=${summary.avgMs}ms Min=${summary.minMs}ms Max=${summary.maxMs}ms | Errors=${errorCount} (${summary.errorRate}%) | Cases=${passedCases}/${testCases.length} Passed | Status=${overallStatus}`
   );
   console.log(`Excel Report: ${reportFile}`);
 
-  if (overallStatus !== 'PASS') {
+  if (overallStatus !== 'PASS' || failedCases > 0) {
     process.exit(1);
   }
 }

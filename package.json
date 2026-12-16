@@ -11,8 +11,11 @@
     "preview": "vite preview",
     "test:selenium": "node selenium-tests/tests/login-tests.js",
     "test:appium": "node appium-tests/tests/mobile-e2e-tests.js",
+    "test:unit": "node unit-tests/api-unit-tests.js",
+    "test:validation": "node validation-tests/validation-tests.js",
     "test:security": "node security-tests/run-security-assessment.mjs",
-    "test:load": "node load-tests/baseline-load-test.js"
+    "test:load": "node load-tests/baseline-load-test.js",
+    "report:master": "node reports/generate-master-report.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

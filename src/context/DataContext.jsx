@@ -10,10 +10,7 @@ import {
   createNotificationIfNotExists,
 } from '../services/notificationService';
 import { subscribeToStockHistory } from '../services/stockService';
-import {
-  notifyCaregiversOfMissedDose,
-  syncPatientSnapshotToBackend,
-} from '../services/caregiverService';
+import { syncPatientSnapshotToBackend } from '../services/assistantService';
 import {
   getLocalDateString,
   getLocalTimeString,
@@ -101,7 +98,7 @@ export function DataProvider({ children }) {
     };
   }, [user]);
 
-  // Sync patient medicine/schedule/dose snapshot to backend for authorized caregivers
+  // Sync patient medicine/schedule/dose snapshot to backend for AI Medicine Assistant
   useEffect(() => {
     if (!isDemoMode || !user || dataLoading) return;
     syncPatientSnapshotToBackend({
@@ -113,7 +110,7 @@ export function DataProvider({ children }) {
     }).catch(() => {});
   }, [user, userProfile, dataLoading, medicines, reminders, doseRecords]);
 
-  // Real-time in-app smart notification generator & missed-dose caregiver alerts
+  // Real-time in-app smart notification generator
   useEffect(() => {
     if (!user || dataLoading || medicines.length === 0 || reminders.length === 0) return;
 
@@ -191,18 +188,6 @@ export function DataProvider({ children }) {
               message: `Missed scheduled ${slot.scheduledTime} dose (${slot.dosage}).`,
               type: 'missed_dose',
             });
-
-            if (isDemoMode) {
-              notifyCaregiversOfMissedDose({
-                patientName: userProfile?.fullName || user.displayName || 'Patient',
-                medicineId: slot.medicineId,
-                medicineName: slot.medicineName,
-                dosage: slot.dosage,
-                doseDate: todayStr,
-                scheduledTime: slot.scheduledTime,
-                missedAt: new Date().toISOString(),
-              }).catch(() => {});
-            }
           }
         }
       }
