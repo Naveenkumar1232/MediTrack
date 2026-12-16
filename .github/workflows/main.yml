@@ -16,6 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    env:
+      VITE_DEMO_MODE: "true"
+      APP_BASE_URL: "http://localhost:5173"
+      LOAD_API_URL: "http://127.0.0.1:3001"
+      MAIL_API_PORT: "3001"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,6 +31,12 @@ jobs:
         with:
           node-version: 20
           cache: npm
+
+      - name: Verify Browser & Runtime Toolchain
+        run: |
+          node -v
+          npm -v
+          google-chrome --version
 
       - name: Install dependencies
         run: npm ci
@@ -36,9 +48,13 @@ jobs:
 
       - name: Start Backend API & Frontend Server
         env:
-          VITE_DEMO_MODE: "true"
-          APP_BASE_URL: "http://localhost:5173"
-          MAIL_API_PORT: "3001"
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '465' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           node server/mailServer.js > /tmp/mailserver.log 2>&1 &
           npx vite --port 5173 --host 127.0.0.1 > /tmp/vite.log 2>&1 &
@@ -49,32 +65,34 @@ jobs:
             fi
             sleep 1
           done
+          echo "::error::MediTrack servers failed to start within 30 seconds"
           cat /tmp/mailserver.log
           cat /tmp/vite.log
           exit 1
 
       - name: 1. Run Selenium Web E2E Tests (300+ Cases)
-        env:
-          APP_BASE_URL: "http://localhost:5173"
         run: npm run test:selenium
 
       - name: 2. Run Appium Mobile E2E Tests (300+ Cases)
-        env:
-          APP_BASE_URL: "http://localhost:5173"
         run: npm run test:appium
 
       - name: 3. Run Security Assessment (SAST, DAST & Dependencies)
-        env:
-          APP_BASE_URL: "http://localhost:5173"
         run: npm run test:security
 
       - name: 4. Run Baseline Load Test (100 Virtual Users for 1 Minute)
         env:
           APP_BASE_URL: "http://127.0.0.1:5173"
-          LOAD_API_URL: "http://127.0.0.1:3001"
           LOAD_VUS: "100"
           LOAD_DURATION_MS: "60000"
         run: npm run test:load
+
+      - name: Print Server Logs on Failure
+        if: failure()
+        run: |
+          echo "=== Backend API Log ==="
+          cat /tmp/mailserver.log || true
+          echo "=== Vite Frontend Log ==="
+          cat /tmp/vite.log || true
 
       - name: Publish Combined Test Summary
         if: always()
