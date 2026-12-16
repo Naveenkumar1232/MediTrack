@@ -57,7 +57,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           node server/mailServer.js > /tmp/mailserver.log 2>&1 &
-          npx vite --port 5173 --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+          npx vite preview --port 5173 --host 127.0.0.1 > /tmp/vite.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -sSf http://127.0.0.1:5173/api/auth/me > /dev/null 2>&1 && curl -sSf http://127.0.0.1:5173/ > /dev/null 2>&1; then
               echo "MediTrack frontend and backend ready on http://127.0.0.1:5173"

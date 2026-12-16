@@ -3,13 +3,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { Builder, By, until } from 'selenium-webdriver';
+import { Builder, By, Key, until } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPORT_DIR = path.resolve(__dirname, '../reports');
 const REPORT_PATH = path.join(REPORT_DIR, 'selenium-login-test-report.xlsx');
 const BASE_URL = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+
+async function clearAndType(el, value) {
+  await el.click();
+  await el.sendKeys(Key.CONTROL, 'a');
+  await el.sendKeys(Key.BACK_SPACE);
+  await el.sendKeys(value);
+}
 
 function buildTestMatrix() {
   const cases = [];
@@ -126,10 +133,8 @@ function buildTestMatrix() {
     async ({ driver }) => {
       const emailEl = await driver.findElement(By.css('input[type="email"]'));
       const passEl = await driver.findElement(By.css('input[type="password"]'));
-      await emailEl.clear();
-      await emailEl.sendKeys('wrong@meditrack.app');
-      await passEl.clear();
-      await passEl.sendKeys('WrongPass1');
+      await clearAndType(emailEl, 'wrong@meditrack.app');
+      await clearAndType(passEl, 'WrongPass1');
       const submitBtn = await driver.findElement(By.css('button[type="submit"]'));
       await submitBtn.click();
       await driver.wait(async () => {
@@ -150,10 +155,8 @@ function buildTestMatrix() {
     async ({ driver }) => {
       const emailEl = await driver.findElement(By.css('input[type="email"]'));
       const passEl = await driver.findElement(By.css('input[type="password"]'));
-      await emailEl.clear();
-      await emailEl.sendKeys('demo@meditrack.app');
-      await passEl.clear();
-      await passEl.sendKeys('Demo@123');
+      await clearAndType(emailEl, 'demo@meditrack.app');
+      await clearAndType(passEl, 'Demo@123');
       const submitBtn = await driver.findElement(By.css('button[type="submit"]'));
       await submitBtn.click();
       await driver.wait(until.urlContains('/dashboard'), 10000);
