@@ -1,4 +1,4 @@
-import { readStoredData, writeStoredData } from './localStorageService';
+import { getScopedStorageKey, readStoredData, writeStoredData } from './localStorageService';
 
 export const DEMO_DATA_EVENT = 'meditrack-local-data-changed';
 export const ALARM_SETTINGS_KEY = 'alarmSettings';
@@ -86,14 +86,29 @@ const initialDemoData = {
 };
 
 export function getDemoData() {
-  const legacy = readStoredData('meditrack_demo_data', null);
+  const activeUid = window.localStorage.getItem('meditrack_active_uid');
+  const isDefaultDemoUser = !activeUid || activeUid === 'demo-user';
+  const legacy = isDefaultDemoUser ? readStoredData('meditrack_demo_data', null) : null;
+  const emptyUserData = {
+    medicines: [],
+    reminders: [],
+    doseRecords: [],
+    notifications: [],
+    stockHistory: [],
+    alarmSettings: DEFAULT_ALARM_SETTINGS,
+  };
+  const defaults = isDefaultDemoUser ? initialDemoData : emptyUserData;
   const data = Object.fromEntries(
     Object.keys(initialDemoData).map((key) => [
       key,
-      readStoredData(key, legacy?.[key] ?? initialDemoData[key]),
+      readStoredData(key, legacy?.[key] ?? defaults[key]),
     ])
   );
-  if (Object.keys(initialDemoData).some((key) => window.localStorage.getItem(key) === null)) {
+  if (
+    Object.keys(initialDemoData).some(
+      (key) => window.localStorage.getItem(getScopedStorageKey(key)) === null
+    )
+  ) {
     saveDemoData(data);
   }
   return data;
@@ -102,7 +117,7 @@ export function getDemoData() {
 export function saveDemoData(data) {
   for (const key of Object.keys(initialDemoData)) {
     if (data[key] !== undefined) {
-      window.localStorage.setItem(key, JSON.stringify(data[key]));
+      window.localStorage.setItem(getScopedStorageKey(key), JSON.stringify(data[key]));
     }
   }
   window.dispatchEvent(new Event(DEMO_DATA_EVENT));

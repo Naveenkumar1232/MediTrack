@@ -11,6 +11,10 @@ import {
 } from '../services/notificationService';
 import { subscribeToStockHistory } from '../services/stockService';
 import {
+  notifyCaregiversOfMissedDose,
+  syncPatientSnapshotToBackend,
+} from '../services/caregiverService';
+import {
   getLocalDateString,
   getLocalTimeString,
   getScheduledDosesForDate,
@@ -97,14 +101,24 @@ export function DataProvider({ children }) {
     };
   }, [user]);
 
-  // Real-time in-app smart notification generator (while web app is active)
+  // Sync patient medicine/schedule/dose snapshot to backend for authorized caregivers
+  useEffect(() => {
+    if (!isDemoMode || !user || dataLoading) return;
+    syncPatientSnapshotToBackend({
+      patientName: userProfile?.fullName || user.displayName || 'Patient',
+      timezone: userProfile?.timezone || 'UTC',
+      medicines,
+      reminders,
+      doseRecords,
+    }).catch(() => {});
+  }, [user, userProfile, dataLoading, medicines, reminders, doseRecords]);
+
+  // Real-time in-app smart notification generator & missed-dose caregiver alerts
   useEffect(() => {
     if (!user || dataLoading || medicines.length === 0 || reminders.length === 0) return;
 
     const tz = userProfile?.timezone;
     const checkDueReminders = async () => {
-      if (userProfile?.notificationPreferences?.inAppAlerts === false) return;
-
       const todayStr = getLocalDateString(new Date(), tz);
       const nowTimeStr = getLocalTimeString(new Date(), tz);
       const nowMins = timeToMinutes(nowTimeStr);
@@ -119,6 +133,7 @@ export function DataProvider({ children }) {
       });
 
       const existingIds = new Set(notifications.map((n) => n.id));
+      const alertsEnabled = userProfile?.notificationPreferences?.inAppAlerts !== false;
 
       for (const slot of slots) {
         if (slot.status === 'taken' || slot.status === 'skipped') continue;
@@ -126,7 +141,7 @@ export function DataProvider({ children }) {
         const diff = nowMins - schedMins;
 
         // Upcoming alert: within 15 minutes before scheduled time
-        if (diff >= -15 && diff < 0) {
+        if (alertsEnabled && diff >= -15 && diff < 0) {
           const id = `upcoming_${user.uid}_${slot.medicineId}_${todayStr}_${slot.scheduledTime.replace(':', '')}`;
           if (!existingIds.has(id)) {
             await createNotificationIfNotExists(id, {
@@ -144,7 +159,7 @@ export function DataProvider({ children }) {
         }
 
         // Due alert: 0 to 30 minutes after scheduled time
-        if (diff >= 0 && diff <= 30) {
+        if (alertsEnabled && diff >= 0 && diff <= 30) {
           const id = `due_${user.uid}_${slot.medicineId}_${todayStr}_${slot.scheduledTime.replace(':', '')}`;
           if (!existingIds.has(id)) {
             await createNotificationIfNotExists(id, {
@@ -158,6 +173,36 @@ export function DataProvider({ children }) {
               message: `Scheduled at ${slot.scheduledTime} (${slot.dosage}).`,
               type: 'dose_due',
             });
+          }
+        }
+
+        // Missed-dose alert: past 30-minute grace window or explicitly marked missed
+        if (slot.status === 'missed' && diff > 30) {
+          const missedId = `missed_${user.uid}_${slot.medicineId}_${todayStr}_${slot.scheduledTime.replace(':', '')}`;
+          if (!existingIds.has(missedId)) {
+            await createNotificationIfNotExists(missedId, {
+              userId: user.uid,
+              medicineId: slot.medicineId,
+              medicineName: slot.medicineName,
+              dosage: slot.dosage,
+              scheduledTime: slot.scheduledTime,
+              doseDate: todayStr,
+              title: `Missed dose: ${slot.medicineName}`,
+              message: `Missed scheduled ${slot.scheduledTime} dose (${slot.dosage}).`,
+              type: 'missed_dose',
+            });
+
+            if (isDemoMode) {
+              notifyCaregiversOfMissedDose({
+                patientName: userProfile?.fullName || user.displayName || 'Patient',
+                medicineId: slot.medicineId,
+                medicineName: slot.medicineName,
+                dosage: slot.dosage,
+                doseDate: todayStr,
+                scheduledTime: slot.scheduledTime,
+                missedAt: new Date().toISOString(),
+              }).catch(() => {});
+            }
           }
         }
       }

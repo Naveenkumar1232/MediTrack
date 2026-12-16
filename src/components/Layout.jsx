@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   HeartPulse,
+  Bot,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/stock', label: 'Refill & Stock', icon: PackageCheck },
   { to: '/caregivers', label: 'Caregiver Support', icon: Users },
+  { to: '/assistant', label: 'AI Medicine Assistant', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

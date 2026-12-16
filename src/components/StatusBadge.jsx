@@ -8,6 +8,8 @@ const STYLES = {
   low_stock: 'bg-amber-50 text-amber-700 border-amber-200',
   out_of_stock: 'bg-rose-50 text-rose-700 border-rose-200',
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  accepted: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  rejected: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
 const LABELS = {
@@ -20,6 +22,8 @@ const LABELS = {
   low_stock: 'Low Stock',
   out_of_stock: 'Out of Stock',
   pending: 'Pending',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
 };
 
 export default function StatusBadge({ status, customLabel }) {

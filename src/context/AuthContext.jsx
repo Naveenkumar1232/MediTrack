@@ -1,40 +1,74 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, isDemoMode, isFirebaseConfigured } from '../config/firebase';
 import { subscribeToUserProfile } from '../services/userService';
+import { fetchBackendSession, syncDemoBackendSession } from '../services/authService';
 
 const AuthContext = createContext(null);
+
+function buildLocalProfile(backendUser) {
+  return {
+    uid: backendUser.uid || backendUser.userId,
+    fullName: backendUser.fullName || backendUser.displayName || 'User',
+    email: backendUser.email,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    onboardingCompleted: true,
+    notificationPreferences: {
+      inAppAlerts: true,
+      pushEnabled: false,
+      soundEnabled: true,
+      vibrationEnabled: true,
+    },
+  };
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (isDemoMode) {
-      const savedSession = window.localStorage.getItem('meditrack_demo_session');
-      if (savedSession === 'true') {
-        setUser({
+  const refreshLocalSession = useCallback(async () => {
+    const savedDemo = window.localStorage.getItem('meditrack_demo_session') === 'true';
+    let sessionUser = await fetchBackendSession();
+
+    if (!sessionUser && savedDemo) {
+      try {
+        sessionUser = await syncDemoBackendSession();
+      } catch {
+        sessionUser = {
           uid: 'demo-user',
+          userId: 'demo-user',
           email: 'demo@meditrack.app',
+          fullName: 'Demo User',
           displayName: 'Demo User',
           photoURL: '',
-        });
-        setUserProfile({
-          uid: 'demo-user',
-          fullName: 'Demo User',
-          email: 'demo@meditrack.app',
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-          onboardingCompleted: true,
-          notificationPreferences: {
-            inAppAlerts: true,
-            pushEnabled: false,
-            soundEnabled: true,
-            vibrationEnabled: true,
-          },
-        });
+        };
       }
-      setLoading(false);
+    }
+
+    if (sessionUser) {
+      const normalized = {
+        uid: sessionUser.uid || sessionUser.userId,
+        userId: sessionUser.userId || sessionUser.uid,
+        email: sessionUser.email,
+        displayName: sessionUser.fullName || sessionUser.displayName || 'User',
+        photoURL: sessionUser.photoURL || '',
+      };
+      window.localStorage.setItem('meditrack_active_uid', normalized.uid);
+      setUser(normalized);
+      setUserProfile(buildLocalProfile(normalized));
+    } else {
+      window.localStorage.removeItem('meditrack_active_uid');
+      setUser(null);
+      setUserProfile(null);
+    }
+    setLoading(false);
+    return sessionUser;
+  }, []);
+
+  useEffect(() => {
+    if (isDemoMode) {
+      refreshLocalSession();
       return;
     }
 
@@ -67,10 +101,18 @@ export function AuthProvider({ children }) {
       unsubAuth();
       if (unsubProfile) unsubProfile();
     };
-  }, []);
+  }, [refreshLocalSession]);
 
   return (
-    <AuthContext.Provider value={{ user, userProfile, loading, isFirebaseConfigured }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        userProfile,
+        loading,
+        isFirebaseConfigured,
+        refreshLocalSession,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

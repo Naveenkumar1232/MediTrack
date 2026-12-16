@@ -1,0 +1,102 @@
+name: MediTrack Full Test Suite (Selenium, Appium, Security & Load)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  all-tests:
+    name: Run All 4 Test Suites & Export Excel Reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & Lint Application
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Start Backend API & Frontend Preview Server
+        env:
+          VITE_DEMO_MODE: "true"
+          APP_BASE_URL: "http://localhost:5173"
+          MAIL_API_PORT: "3001"
+        run: |
+          node server/mailServer.js > /tmp/mailserver.log 2>&1 &
+          npx vite --port 5173 --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sSf http://localhost:5173/api/auth/me > /dev/null 2>&1 && curl -sSf http://localhost:5173/ > /dev/null 2>&1; then
+              echo "MediTrack frontend and backend ready on http://localhost:5173"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/mailserver.log
+          cat /tmp/vite.log
+          exit 1
+
+      - name: 1. Run Selenium Web E2E Tests (300+ Cases)
+        env:
+          APP_BASE_URL: "http://localhost:5173"
+        run: npm run test:selenium
+
+      - name: 2. Run Appium Mobile E2E Tests (300+ Cases)
+        env:
+          APP_BASE_URL: "http://localhost:5173"
+        run: npm run test:appium
+
+      - name: 3. Run Security Assessment (SAST, DAST & Dependencies)
+        env:
+          APP_BASE_URL: "http://localhost:5173"
+        run: npm run test:security
+
+      - name: 4. Run Baseline Load Test (100 Virtual Users for 1 Minute)
+        env:
+          APP_BASE_URL: "http://127.0.0.1:5173"
+          LOAD_API_URL: "http://127.0.0.1:3001"
+          LOAD_VUS: "100"
+          LOAD_DURATION_MS: "60000"
+        run: npm run test:load
+
+      - name: Publish Combined Test Summary
+        if: always()
+        run: |
+          echo "## MediTrack Automated QA & Security Results" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Selenium Web E2E Excel: \`selenium-tests/reports/selenium-login-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Appium Mobile E2E Excel: \`appium-tests/reports/appium-mobile-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Security Assessment Excel & MD: \`Vulnerability Test Results/\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Load Test Excel (100 VUs / 1 min): \`load-tests/reports/load-test-report.xlsx\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload All Test Excel & Security Reports as Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meditrack-all-test-excel-reports
+          path: |
+            selenium-tests/reports/selenium-login-test-report.xlsx
+            appium-tests/reports/appium-mobile-test-report.xlsx
+            load-tests/reports/load-test-report.xlsx
+            Vulnerability Test Results/
+          retention-days: 30

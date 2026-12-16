@@ -1,0 +1,87 @@
+name: Security Review & Vulnerability Assessment
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-review:
+    name: SAST, Dependency Scan & Non-Destructive DAST
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Detect Backend Technology
+        id: detect
+        run: |
+          if [ -f "package.json" ] && [ -f "server/mailServer.js" ]; then
+            echo "stack=nodejs-http" >> "$GITHUB_OUTPUT"
+          elif [ -f "requirements.txt" ]; then
+            echo "stack=python" >> "$GITHUB_OUTPUT"
+          elif [ -f "pom.xml" ]; then
+            echo "stack=java-spring" >> "$GITHUB_OUTPUT"
+          else
+            echo "stack=unknown" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Detected backend stack: $(cat $GITHUB_OUTPUT)"
+
+      - name: Start MediTrack Backend & Frontend for DAST
+        env:
+          VITE_DEMO_MODE: "true"
+          APP_BASE_URL: "http://localhost:5173"
+          MAIL_API_PORT: "3001"
+        run: |
+          node server/mailServer.js > /tmp/mailserver.log 2>&1 &
+          npx vite --port 5173 --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sSf http://localhost:5173/api/auth/me > /dev/null 2>&1; then
+              echo "MediTrack servers ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server failed to start"
+          cat /tmp/mailserver.log
+          cat /tmp/vite.log
+          exit 1
+
+      - name: Run Production Dependency Audit (npm audit)
+        continue-on-error: true
+        run: npm audit --omit=dev --json > /tmp/npm-audit-prod.json || true
+
+      - name: Run Security Assessment (SAST + DAST + Dependency + Report Generator)
+        env:
+          APP_BASE_URL: "http://localhost:5173"
+        run: npm run test:security
+
+      - name: Publish GitHub Action Security Summary
+        if: always()
+        run: |
+          if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+            cat "Vulnerability Test Results/executive-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Security Assessment Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulnerability-test-results
+          path: Vulnerability Test Results/
+          retention-days: 30

@@ -11,6 +11,7 @@ import {
   Clock,
   Activity,
   Bell,
+  Bot,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -187,6 +188,13 @@ export default function DashboardPage() {
           >
             <span>View Medicines</span>
             <ArrowRight className="h-4 w-4" />
+          </Link>
+          <Link
+            to="/assistant"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900/20 hover:bg-slate-900/30 text-white font-semibold text-sm border border-white/25 transition"
+          >
+            <Bot className="h-4 w-4" />
+            <span>AI Medicine Assistant</span>
           </Link>
         </div>
       </div>

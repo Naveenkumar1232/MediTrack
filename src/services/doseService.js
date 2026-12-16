@@ -11,6 +11,10 @@ import {
 import { db, isDemoMode } from '../config/firebase';
 import { getDemoData, saveDemoData } from './demoDataService';
 import { buildDoseRecordId, getLocalTimeString } from '../utils/dateUtils';
+import {
+  notifyCaregiversOfMissedDose,
+  syncPatientSnapshotToBackend,
+} from './caregiverService';
 
 export function subscribeToDoseRecords(userId, callback) {
   const q = query(
@@ -118,6 +122,21 @@ export async function recordDoseAction({
     }
 
     saveDemoData(data);
+    syncPatientSnapshotToBackend({
+      medicines: data.medicines,
+      reminders: data.reminders,
+      doseRecords: data.doseRecords,
+    }).catch(() => {});
+    if (status === 'missed') {
+      notifyCaregiversOfMissedDose({
+        medicineId,
+        medicineName: medicine.medicineName,
+        dosage: medicine.dosage,
+        doseDate,
+        scheduledTime,
+        missedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     return;
   }
 

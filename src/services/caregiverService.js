@@ -12,26 +12,140 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, isDemoMode } from '../config/firebase';
-import { getDemoData } from './demoDataService';
-import { readStoredData, writeStoredData } from './localStorageService';
 
-function subscribeToLocalCaregivers(filter, callback) {
-  const refresh = () => callback(readStoredData('caregivers', []).filter(filter));
-  refresh();
-  window.addEventListener('meditrack-local-data-changed', refresh);
-  window.addEventListener('storage', refresh);
-  return () => {
-    window.removeEventListener('meditrack-local-data-changed', refresh);
-    window.removeEventListener('storage', refresh);
-  };
+async function apiRequest(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+      ...options,
+    });
+  } catch {
+    throw new Error('Cannot reach the MediTrack backend API. Start it with npm run dev:mail.');
+  }
+
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('Backend server returned an invalid response.');
+  }
+
+  if (!response.ok) {
+    const err = new Error(data.error || 'Caregiver request failed.');
+    err.status = response.status;
+    throw err;
+  }
+  return data;
 }
+
+// --- BACKEND CAREGIVER APIS (LOCAL/SERVER PERSISTENCE) ---
+
+export async function fetchPatientCaregivers() {
+  return apiRequest('/api/caregivers', { method: 'GET' });
+}
+
+export async function createCaregiverInvite({
+  patientName,
+  caregiverName = '',
+  caregiverEmail,
+  permissions = { viewAdherence: true, missedDoseAlerts: true },
+}) {
+  return apiRequest('/api/caregivers/invite', {
+    method: 'POST',
+    body: JSON.stringify({
+      patientName,
+      caregiverName,
+      caregiverEmail,
+      permissions,
+    }),
+  });
+}
+
+export async function resendCaregiverInvite(invitationId) {
+  return apiRequest(`/api/caregivers/${encodeURIComponent(invitationId)}/resend`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export async function updateBackendCaregiverPermissions(invitationId, permissions) {
+  return apiRequest(`/api/caregivers/${encodeURIComponent(invitationId)}/permissions`, {
+    method: 'PATCH',
+    body: JSON.stringify({ permissions }),
+  });
+}
+
+export async function removeBackendCaregiver(invitationId) {
+  return apiRequest(`/api/caregivers/${encodeURIComponent(invitationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function validateCaregiverInviteToken(token) {
+  return apiRequest(`/api/caregivers/invite/validate?token=${encodeURIComponent(token)}`, {
+    method: 'GET',
+  });
+}
+
+export async function respondToCaregiverInviteToken({ token, action }) {
+  return apiRequest('/api/caregivers/invite/respond', {
+    method: 'POST',
+    body: JSON.stringify({ token, action }),
+  });
+}
+
+export async function fetchCaregiverDashboardData() {
+  return apiRequest('/api/caregiver/dashboard', { method: 'GET' });
+}
+
+export async function respondToPendingCaregiverInvite({ invitationId, action }) {
+  return apiRequest(`/api/caregiver/invitations/${encodeURIComponent(invitationId)}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+}
+
+export async function markBackendCaregiverNotificationRead(notificationId) {
+  return apiRequest(`/api/caregiver/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export async function syncPatientSnapshotToBackend(payload) {
+  return apiRequest('/api/patient/sync', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function notifyCaregiversOfMissedDose(payload) {
+  return apiRequest('/api/patient/missed-dose', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+// --- COMPATIBILITY EXPORTS (FIRESTORE BRANCH IF NON-DEMO MODE IS EVER USED) ---
 
 export function subscribeToCaregivers(patientUserId, callback) {
   if (isDemoMode) {
-    return subscribeToLocalCaregivers(
-      (invite) => invite.patientUserId === patientUserId,
-      callback
-    );
+    let cancelled = false;
+    fetchPatientCaregivers()
+      .then((res) => {
+        if (!cancelled) callback(res.caregivers || []);
+      })
+      .catch(() => {
+        if (!cancelled) callback([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }
   const q = query(
     collection(db, 'caregivers'),
@@ -43,15 +157,9 @@ export function subscribeToCaregivers(patientUserId, callback) {
 }
 
 export function subscribeToSharedPatients(caregiverEmail, callback) {
-  if (!caregiverEmail) {
+  if (!caregiverEmail || isDemoMode) {
     callback([]);
     return () => {};
-  }
-  if (isDemoMode) {
-    return subscribeToLocalCaregivers(
-      (invite) => invite.caregiverEmail === caregiverEmail.toLowerCase(),
-      callback
-    );
   }
   const q = query(
     collection(db, 'caregivers'),
@@ -70,34 +178,22 @@ export async function inviteCaregiver({
   caregiverName = '',
   permissions = { viewAdherence: true, missedDoseAlerts: true },
 }) {
+  if (isDemoMode) {
+    const res = await createCaregiverInvite({
+      patientName,
+      caregiverName,
+      caregiverEmail,
+      permissions,
+    });
+    return res.invitation.id;
+  }
+
   const emailLower = caregiverEmail.trim().toLowerCase();
   if (emailLower === (patientEmail || '').toLowerCase()) {
     throw new Error('You cannot invite your own email as a caregiver.');
   }
 
   const caregiverId = `${patientUserId}_${emailLower}`;
-  if (isDemoMode) {
-    const caregivers = readStoredData('caregivers', []);
-    const existing = caregivers.find((item) => item.id === caregiverId);
-    if (existing) throw new Error('This caregiver has already been invited.');
-    caregivers.unshift({
-      id: caregiverId,
-      caregiverId,
-      patientUserId,
-      patientName: patientName || 'Patient',
-      patientEmail: (patientEmail || '').toLowerCase(),
-      caregiverEmail: emailLower,
-      caregiverName: caregiverName.trim(),
-      caregiverUserId: '',
-      permissions,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-    writeStoredData('caregivers', caregivers);
-    return caregiverId;
-  }
-
   const ref = doc(db, 'caregivers', caregiverId);
 
   await setDoc(ref, {
@@ -118,27 +214,11 @@ export async function inviteCaregiver({
 
 export async function acceptCaregiverInvite(caregiverId, caregiverUserId, caregiverName) {
   if (isDemoMode) {
-    const caregivers = readStoredData('caregivers', []);
-    const invite = caregivers.find((item) => item.id === caregiverId);
-    if (!invite) throw new Error('Caregiver invitation no longer exists.');
-    writeStoredData(
-      'caregivers',
-      caregivers.map((item) =>
-        item.id === caregiverId
-          ? {
-              ...item,
-              status: 'active',
-              caregiverUserId,
-              ...(caregiverName ? { caregiverName } : {}),
-              updatedAt: new Date().toISOString(),
-            }
-          : item
-      )
-    );
+    await respondToPendingCaregiverInvite({ invitationId: caregiverId, action: 'accept' });
     return;
   }
   await updateDoc(doc(db, 'caregivers', caregiverId), {
-    status: 'active',
+    status: 'accepted',
     caregiverUserId,
     ...(caregiverName ? { caregiverName } : {}),
     updatedAt: serverTimestamp(),
@@ -147,18 +227,7 @@ export async function acceptCaregiverInvite(caregiverId, caregiverUserId, caregi
 
 export async function updateCaregiverPermissions(caregiverId, permissions) {
   if (isDemoMode) {
-    const caregivers = readStoredData('caregivers', []);
-    if (!caregivers.some((item) => item.id === caregiverId)) {
-      throw new Error('Caregiver invitation no longer exists.');
-    }
-    writeStoredData(
-      'caregivers',
-      caregivers.map((item) =>
-        item.id === caregiverId
-          ? { ...item, permissions, updatedAt: new Date().toISOString() }
-          : item
-      )
-    );
+    await updateBackendCaregiverPermissions(caregiverId, permissions);
     return;
   }
   await updateDoc(doc(db, 'caregivers', caregiverId), {
@@ -169,36 +238,20 @@ export async function updateCaregiverPermissions(caregiverId, permissions) {
 
 export async function revokeCaregiverAccess(caregiverId) {
   if (isDemoMode) {
-    writeStoredData(
-      'caregivers',
-      readStoredData('caregivers', []).filter((item) => item.id !== caregiverId)
-    );
+    await removeBackendCaregiver(caregiverId);
     return;
   }
   await deleteDoc(doc(db, 'caregivers', caregiverId));
 }
 
-export async function fetchAuthorizedPatientData(patientUserId, caregiverEmail = '') {
+export async function fetchAuthorizedPatientData(patientUserId) {
   if (isDemoMode) {
-    const invitation = readStoredData('caregivers', []).find(
-      (item) =>
-        item.patientUserId === patientUserId &&
-        item.caregiverEmail === caregiverEmail.toLowerCase() &&
-        item.status === 'active'
+    const dashboard = await fetchCaregiverDashboardData();
+    const match = dashboard.connectedPatients.find(
+      (item) => item.patient?.uid === patientUserId
     );
-    if (!invitation) throw new Error('No active caregiver authorization found.');
-    const data = getDemoData();
-    return {
-      patient: {
-        uid: patientUserId,
-        fullName: invitation.patientName,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      },
-      medicines: data.medicines,
-      doseRecords: data.doseRecords,
-      reminders: data.reminders,
-      missedAlerts: data.notifications.filter((item) => item.type === 'missed_dose'),
-    };
+    if (!match) throw new Error('No active caregiver authorization found.');
+    return match;
   }
 
   const [userSnap, medsSnap, dosesSnap, remsSnap, missedNotifsSnap] = await Promise.all([
